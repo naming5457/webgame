@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gravity Maze</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        /* 原有样式保持不变 */
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #05050a; }
+        
+        .game-container { position: relative; width: 100vw; height: 100vh; background: #05050a; overflow: hidden; cursor: crosshair; }
+        canvas { display: block; background: radial-gradient(circle at center, #0a0a20 0%, #05050a 100%); }
+
+        .ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 20px; color: #00f2ff; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; pointer-events: none; z-index: 10; }
+
+        .overlay { 
+            position: absolute; 
+            top: 50%; 
+            left: 50%; 
+            transform: translate(-50%, -50%); 
+            text-align: center; 
+            background: rgba(10, 10, 20, 0.9); 
+            backdrop-filter: blur(15px);
+            padding: 40px 60px; 
+            border: 1px solid rgba(0, 242, 255, 0.3); 
+            pointer-events: all; 
+            box-shadow: 0 0 50px rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-width: 450px;
+            max-width: 80vw;
+        }
+
+        .info-title { color: #fff; border-bottom: 2px solid #00f2ff; width: 100%; padding-bottom: 10px; margin-bottom: 20px; }
+        .info-content-scroll { text-align: left; max-height: 50vh; overflow-y: auto; width: 100%; margin-bottom: 30px; padding-right: 15px; }
+        .info-content-scroll section { margin-bottom: 25px; }
+        .info-content-scroll h3 { color: #ff0077; font-size: 1rem; margin-bottom: 10px; }
+        .info-content-scroll p { font-size: 0.9rem; color: #ccc; margin-bottom: 5px; }
+        .info-content-scroll span { color: #00f2ff; font-weight: bold; }
+        .color-blue { color: #00f2ff; }
+        .color-green { color: #00ffaa; }
+        .color-white { color: #fff; }
+        .color-orange { color: #ffaa00; }
+        .color-purple { color: #bf00ff; }
+        .color-yellow { color: #ffff00; }
+        .color-red { color: #ff0000; }
+
+        .info-content-scroll::-webkit-scrollbar { width: 4px; }
+        .info-content-scroll::-webkit-scrollbar-track { background: rgba(255,255,255,0.05); }
+        .info-content-scroll::-webkit-scrollbar-thumb { background: #00f2ff; }
+
+        .glitch-title {
+            font-size: 4rem;
+            font-weight: 900;
+            letter-spacing: 5px;
+            color: #fff;
+            margin-bottom: 50px;
+            position: relative;
+            text-shadow: 2px 2px #ff0077, -2px -2px #00f2ff;
+        }
+
+        .story-text { margin-top: 30px; font-style: italic; opacity: 0.6; font-size: 0.9rem; }
+        .critical-text { color: #ff0077; font-size: 3rem; margin-bottom: 20px; }
+        .final-score { margin-bottom: 40px; display: flex; flex-direction: column; }
+        .final-score .label { font-size: 0.8rem; text-transform: uppercase; opacity: 0.7; }
+        .final-score .value { font-size: 4rem; color: #fff; text-shadow: 0 0 20px #00f2ff; }
+
+        .button-group-vertical { display: flex; flex-direction: column; gap: 20px; width: 100%; }
+        .button-group { display: flex; gap: 20px; }
+        .action-btn { 
+            background: transparent; border: 1px solid #00f2ff; color: #00f2ff; 
+            padding: 12px 30px; font-size: 1rem; cursor: pointer; transition: all 0.3s;
+            text-transform: uppercase; letter-spacing: 2px;
+        }
+        .action-btn:hover { background: #00f2ff; color: #000; box-shadow: 0 0 20px #00f2ff; }
+        .action-btn.secondary { border-color: #666; color: #999; }
+        .action-btn.secondary:hover { background: #333; color: #fff; border-color: #fff; box-shadow: none; }
+        .main-btn { padding: 15px 50px; font-size: 1.2rem; border-width: 2px; }
+
+        .stats { pointer-events: none; }
+        .stat-item { font-size: 1.2rem; margin-bottom: 5px; text-shadow: 0 0 5px rgba(0, 242, 255, 0.5); }
+        .health { color: #00ffaa; }
+        .energy-bar-container { width: 220px; margin-top: 10px; }
+        .energy-label { font-size: 0.9rem; margin-bottom: 4px; }
+        .energy-bar-bg { width: 100%; height: 10px; background: rgba(255, 255, 255, 0.1); border-radius: 5px; overflow: hidden; border: 1px solid rgba(0, 242, 255, 0.3); }
+        .energy-bar-fill { height: 100%; transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.3s; }
+        .boss-health-container { margin-top: 20px; width: 300px; }
+        .boss-label { color: #ff0077; font-weight: bold; font-size: 0.9rem; margin-bottom: 4px; text-shadow: 0 0 10px #ff0077; }
+        .boss-hp-bg { width: 100%; height: 10px; background: rgba(255, 0, 0, 0.2); border: 1px solid #ff0077; border-radius: 3px; }
+        .boss-hp-fill { height: 100%; background: #ff0077; transition: width 0.3s; }
+        .hint { font-size: 0.8rem; opacity: 0.7; margin-top: 15px; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="game-container">
+            <div class="ui-layer">
+                <div v-if="gameState === 'start' && uiMode === 'main'" class="overlay start-screen">
+                    <div class="glitch-title" data-text="GRAVITY MAZE">GRAVITY MAZE</div>
+                    <div class="button-group-vertical">
+                        <button class="action-btn main-btn" @click="startGame">启动系统</button>
+                        <button class="action-btn secondary" @click="uiMode = 'info'">游戏说明</button>
+                    </div>
+                    <p class="story-text">抵御干扰者的入侵，生存并反击。</p>
+                </div>
+
+                <div v-if="gameState === 'start' && uiMode === 'info'" class="overlay info-screen">
+                    <h2 class="info-title">系统数据库</h2>
+                    <div class="info-content-scroll">
+                        <section>
+                            <h3>[ 操作指令 ]</h3>
+                            <p><span>WASD</span> 矢量移动控制</p>
+                            <p><span>MOUSE</span> 调整护盾相位（控制红盾指向）</p>
+                            <p><span>SPACE</span> 释放超能护盾（需能量满）</p>
+                        </section>
+                        <section>
+                            <h3>[ 核心机制 ]</h3>
+                            <p>· <strong>相位格挡：</strong> 使用鼠标控制红色圆弧指向敌人/子弹。成功格挡不扣血且可能获得掉落物。</p>
+                            <p>· <strong>超能爆发：</strong> 能量 > 100% 可开启强化盾；达到 110% [MAX] 可释放全屏冲击波并清除部分敌人。</p>
+                        </section>
+                        <section>
+                            <h3>[ 能量补给 ]</h3>
+                            <div class="item-grid">
+                                <div class="item"><span class="color-blue">●</span> 能量核心：补充大量爆发能量。</div>
+                                <div class="item"><span class="color-green">●</span> 修复单元：恢复 10% 系统完整度。</div>
+                            </div>
+                        </section>
+                        <section>
+                            <h3>[ 威胁档案 ]</h3>
+                            <div class="enemy-list">
+                                <p>· <span class="color-white">Chaser</span>: 基础追踪者。</p>
+                                <p>· <span class="color-orange">Shooter</span>: 远程干扰单位，发射追踪导弹。</p>
+                                <p>· <span class="color-purple">Disruptor</span>: 产生引力斥力，扰乱你的位移。</p>
+                                <p>· <span class="color-yellow">Parasite</span>: 寄生单位，接触后持续抽走你的能量。</p>
+                                <p>· <span class="color-red">Stalker</span>: 潜伏者，进入感知范围后极速突袭。</p>
+                            </div>
+                        </section>
+                    </div>
+                    <button class="action-btn" @click="uiMode = 'main'">返回首页</button>
+                </div>
+
+                <div v-if="gameState === 'playing'" class="stats">
+                    <div class="stat-item">分数: {{ score }}</div>
+                    <div class="stat-item health">生命值: {{ Math.max(0, Math.floor(health)) }}%</div>
+                    <div class="energy-bar-container">
+                        <div class="energy-label">能量: {{ Math.floor(energy) }}% {{ energy >= 110 ? '[MAX!]' : '' }}</div>
+                        <div class="energy-bar-bg">
+                            <div class="energy-bar-fill" :style="{ 
+                                width: (Math.min(energy, 110) / 110 * 100) + '%', 
+                                backgroundColor: energy >= 110 ? '#fff' : (energy >= 100 ? '#ff0077' : '#00f2ff'),
+                                boxShadow: energy >= 110 ? '0 0 15px #fff' : 'none'
+                            }"></div>
+                        </div>
+                    </div>
+                    <div v-if="boss.active" class="boss-health-container">
+                        <div class="boss-label">BOSS 干扰者 [警告]</div>
+                        <div class="boss-hp-bg"><div class="boss-hp-fill" :style="{ width: (boss.hp / 180 * 100) + '%' }"></div></div>
+                    </div>
+                    <p class="hint">[WASD] 移动 | [空格] 释放超能护盾 |</p>
+                </div>
+
+                <div v-if="gameState === 'over'" class="overlay end-screen">
+                    <h1 class="critical-text">系统崩溃</h1>
+                    <div class="final-score">
+                        <span class="label">最终评估得分</span>
+                        <span class="value">{{ score }}</span>
+                    </div>
+                    <div class="button-group">
+                        <button class="action-btn" @click="restartGame">再次尝试</button>
+                        <button class="action-btn secondary" @click="goHome">退出系统</button>
+                    </div>
+                </div>
+            </div>
+            <canvas ref="gameCanvas"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted, onUnmounted, reactive } = Vue;
+
+        createApp({
+            setup() {
+                const gameCanvas = ref(null);
+                const score = ref(0);
+                const health = ref(100);
+                const energy = ref(110); 
+                const gameState = ref('start');
+                const uiMode = ref('main');
+
+                let ctx, animationId;
+                let angle = 0;
+                let enemies = [];
+                let particles = [];
+                let drops = []; 
+                let missiles = [];
+                let explosions = [];
+                let stars = []; 
+                let frameCount = 0;
+
+                const boss = reactive({
+                    active: false, x: -200, y: -200, targetX: 0, targetY: 0,
+                    hp: 180, radius: 50, state: 'idle', attackType: 0,
+                    timer: 0, attackData: null, nextAttackCounter: 240 
+                });
+
+                const shieldState = { active: false, type: 'normal', timer: 0, waveRadius: 0 };
+                const player = { x: window.innerWidth / 2, y: window.innerHeight / 2, speed: 5 };
+                const keys = { w: false, a: false, s: false, d: false, ' ': false };
+
+                const CORE_RADIUS = 20;
+                const SHIELD_WIDTH = 0.8; 
+                const ENEMY_SPEED = 2.2;
+                const ENEMY_SPAWN_RATE = 100;
+                const DROP_LIFESPAN = 480; 
+                const RANDOM_DROP_RATE = 400;
+
+                onMounted(() => {
+                    ctx = gameCanvas.value.getContext('2d');
+                    resizeCanvas();
+                    initStars();
+                    window.addEventListener('resize', resizeCanvas);
+                    window.addEventListener('mousemove', handleMouseMove);
+                    window.addEventListener('keydown', handleKeyDownAction);
+                    window.addEventListener('keyup', (e) => handleKey(e, false));
+                    backgroundLoop();
+                });
+
+                const handleKeyDownAction = (e) => {
+                    handleKey(e, true);
+                    if (e.key === ' ' && gameState.value === 'playing') activateSpecialShield();
+                };
+
+                const backgroundLoop = () => {
+                    if (gameState.value !== 'playing') {
+                        ctx.clearRect(0, 0, gameCanvas.value.width, gameCanvas.value.height);
+                        drawStars();
+                        requestAnimationFrame(backgroundLoop);
+                    }
+                };
+
+                const startGame = () => {
+                    gameState.value = 'playing';
+                    score.value = 0; health.value = 100; energy.value = 110;
+                    frameCount = 0; enemies = []; missiles = [];
+                    setTimeout(() => { if(gameState.value === 'playing') initBoss(); }, 5000);
+                    gameLoop();
+                };
+
+                const resizeCanvas = () => {
+                    gameCanvas.value.width = window.innerWidth;
+                    gameCanvas.value.height = window.innerHeight;
+                    initStars();
+                };
+
+                const initStars = () => {
+                    stars = [];
+                    for (let i = 0; i < 150; i++) {
+                        stars.push({
+                            x: Math.random() * window.innerWidth,
+                            y: Math.random() * window.innerHeight,
+                            size: Math.random() * 2,
+                            speed: Math.random() * 0.5 + 0.1,
+                            opacity: Math.random()
+                        });
+                    }
+                };
+
+                const drawStars = () => {
+                    ctx.fillStyle = "#fff";
+                    stars.forEach(star => {
+                        ctx.globalAlpha = star.opacity;
+                        ctx.beginPath();
+                        ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+                        ctx.fill();
+                        star.y += star.speed;
+                        if (star.y > window.innerHeight) star.y = 0;
+                    });
+                    ctx.globalAlpha = 1;
+                };
+
+                const handleMouseMove = (e) => {
+                    angle = Math.atan2(e.clientY - player.y, e.clientX - player.x);
+                };
+
+                const handleKey = (e, isPressed) => {
+                    const key = e.key.toLowerCase();
+                    if (keys.hasOwnProperty(key)) keys[key] = isPressed;
+                };
+
+                // Boss Logic
+                const initBoss = () => {
+                    boss.active = true; boss.hp = 180; boss.x = window.innerWidth / 2;
+                    boss.y = -100; boss.targetX = window.innerWidth / 2;
+                    boss.targetY = 150; boss.state = 'idle';
+                };
+
+                const updateBoss = () => {
+                    if (!boss.active) return;
+                    if (frameCount > 0 && frameCount % 600 === 0) {
+                        createParticles(player.x, player.y, '#00f2ff', 20);
+                        explosions.push({ x: boss.x, y: boss.y, radius: 0, maxRadius: 100, life: 1, color: '#00f2ff' });
+                        boss.hp -= 10;
+                        if (boss.hp <= 0) destroyBoss();
+                    }
+                    if (boss.state === 'idle') {
+                        const dx = boss.targetX - boss.x; const dy = boss.targetY - boss.y;
+                        boss.x += dx * 0.02; boss.y += dy * 0.02;
+                        if (Math.hypot(dx, dy) < 10) {
+                            boss.targetX = Math.random() * (window.innerWidth - 200) + 100;
+                            boss.targetY = Math.random() * (window.innerHeight - 200) + 100;
+                        }
+                        if (Math.random() < 0.002) {
+                            createParticles(boss.x, boss.y, '#fff', 30);
+                            boss.x = Math.random() * window.innerWidth; boss.y = Math.random() * window.innerHeight;
+                            createParticles(boss.x, boss.y, '#fff', 30);
+                        }
+                        boss.nextAttackCounter--;
+                        if (boss.nextAttackCounter <= 0) startBossAttack();
+                    }
+                    if (boss.state === 'charging' || boss.state === 'attacking') handleBossAttackLogic();
+                };
+
+                const startBossAttack = () => {
+                    boss.state = 'charging'; boss.attackType = Math.floor(Math.random() * 4); boss.timer = 0;
+                    if (boss.attackType === 0) boss.attackData = { tx: player.x, ty: player.y };
+                    if (boss.attackType === 1) boss.attackData = { angle: 0 };
+                    if (boss.attackType === 3) boss.attackData = { missilesSent: false };
+                };
+
+                const handleBossAttackLogic = () => {
+                    boss.timer++;
+                    if (boss.attackType === 0) {
+                        if (boss.timer === 30) {
+                            boss.state = 'attacking';
+                            const angleToPlayer = Math.atan2(boss.attackData.ty - boss.y, boss.attackData.tx - boss.x);
+                            missiles.push({ x: boss.x, y: boss.y, vx: Math.cos(angleToPlayer) * 25, vy: Math.sin(angleToPlayer) * 25, type: 'railgun', life: 200 });
+                        }
+                        if (boss.timer > 40) resetBossAfterAttack();
+                    }
+                    else if (boss.attackType === 1) {
+                        if (boss.timer < 240) boss.attackData.angle = Math.atan2(player.y - boss.y, player.x - boss.x);
+                        else if (boss.timer === 300) boss.state = 'attacking';
+                        if (boss.state === 'attacking') {
+                            const dist = Math.abs((player.x - boss.x) * Math.sin(boss.attackData.angle) - (player.y - boss.y) * Math.cos(boss.attackData.angle));
+                            const dotProduct = (player.x - boss.x) * Math.cos(boss.attackData.angle) + (player.y - boss.y) * Math.sin(boss.attackData.angle);
+                            if (dist < 40 && dotProduct > 0 && !(shieldState.active && shieldState.type === 'super')) endGame();
+                            if (boss.timer > 480) resetBossAfterAttack();
+                        }
+                    }
+                    else if (boss.attackType === 2) {
+                        if (boss.timer % 10 === 0 && boss.timer < 180) {
+                            const angle = (boss.timer / 180) * Math.PI * 8;
+                            enemies.push({ x: boss.x, y: boss.y, moveAngle: angle, speed: 4, type: 'chaser' });
+                        }
+                        if (boss.timer > 200) resetBossAfterAttack();
+                    }
+                    else if (boss.attackType === 3) {
+                        if (boss.timer === 60 && !boss.attackData.missilesSent) {
+                            [ -0.5, 0.5 ].forEach(offset => {
+                                missiles.push({ x: boss.x + Math.cos(angle + offset) * 60, y: boss.y + Math.sin(angle + offset) * 60, type: 'super_missile', state: 'aiming', timer: 0, targetX: player.x, targetY: player.y, vx: 0, vy: 0, life: 480 });
+                            });
+                            boss.attackData.missilesSent = true;
+                        }
+                        if (boss.timer > 120) resetBossAfterAttack();
+                    }
+                };
+
+                const resetBossAfterAttack = () => { boss.state = 'idle'; boss.nextAttackCounter = 240; boss.attackData = null; };
+
+                const destroyBoss = () => {
+                    boss.active = false;
+                    for(let i=0; i<5; i++) triggerExplosion(boss.x + (Math.random()-0.5)*100, boss.y + (Math.random()-0.5)*100);
+                    for(let i=0; i<5; i++) spawnDrop(boss.x, boss.y, 'energy');
+                    for(let i=0; i<5; i++) spawnDrop(boss.x, boss.y, 'health');
+                    score.value += 500;
+                    setTimeout(() => { if(gameState.value === 'playing') initBoss(); }, 50000);
+                };
+
+                // Common Utils
+                const spawnDrop = (x, y, type) => {
+                    drops.push({ x, y, type, life: DROP_LIFESPAN, vx: (Math.random() - 0.5) * 4, vy: (Math.random() - 0.5) * 4 });
+                };
+
+                const spawnRandomDrop = () => {
+                    if (frameCount % RANDOM_DROP_RATE === 0) {
+                        const x = Math.random() * (window.innerWidth - 100) + 50;
+                        const y = Math.random() * (window.innerHeight - 100) + 50;
+                        spawnDrop(x, y, Math.random() > 0.3 ? 'energy' : 'health');
+                    }
+                };
+
+                const spawnEnemy = () => {
+                    const baseRate = boss.active ? ENEMY_SPAWN_RATE / 0.3 : ENEMY_SPAWN_RATE;
+                    if (frameCount % Math.floor(baseRate) !== 0) return;
+                    const side = Math.floor(Math.random() * 4);
+                    let x, y;
+                    if (side === 0) { x = Math.random() * window.innerWidth; y = -20; }
+                    else if (side === 1) { x = window.innerWidth + 20; y = Math.random() * window.innerHeight; }
+                    else if (side === 2) { x = Math.random() * window.innerWidth; y = window.innerHeight + 20; }
+                    else { x = -20; y = Math.random() * window.innerHeight; }
+
+                    const rand = Math.random();
+                    let type = 'chaser';
+                    if (rand < 0.2) type = 'shooter';
+                    else if (rand < 0.3) type = 'disruptor'; 
+                    else if (rand < 0.4) type = 'stalker';   
+                    else if (rand < 0.5) type = 'parasite';  
+
+                    enemies.push({ 
+                        x, y, moveAngle: Math.atan2(player.y - y, player.x - x), 
+                        speed: type === 'shooter' ? ENEMY_SPEED * 0.7 : (type === 'stalker' ? 0.5 : ENEMY_SPEED),
+                        type, missilesLeft: type === 'shooter' ? 3 : 0, cooldown: 0, isStalking: false
+                    });
+                };
+
+                const triggerExplosion = (x, y, isAutoExplode = false) => {
+                    explosions.push({ x, y, radius: 0, maxRadius: 80, life: 1 });
+                    const dist = Math.hypot(x - player.x, y - player.y);
+                    if (dist < 80 + CORE_RADIUS) {
+                        let blocked = false;
+                        if (shieldState.active) blocked = true;
+                        else {
+                            const expAngle = Math.atan2(y - player.y, x - player.x);
+                            const angleDiff = Math.abs(((expAngle - angle + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+                            if (angleDiff < SHIELD_WIDTH) blocked = true;
+                        }
+                        if (!blocked) { health.value -= 20; if (health.value <= 0) endGame(); }
+                    }
+                };
+
+                const updatePlayer = () => {
+                    if (keys.w && player.y > 0) player.y -= player.speed;
+                    if (keys.s && player.y < gameCanvas.value.height) player.y += player.speed;
+                    if (keys.a && player.x > 0) player.x -= player.speed;
+                    if (keys.d && player.x < gameCanvas.value.width) player.x += player.speed;
+                    if (energy.value < 100) energy.value = Math.min(100, energy.value + (1 / 60));
+                    if (shieldState.active) {
+                        shieldState.timer--;
+                        if (shieldState.type === 'super') shieldState.waveRadius += 15;
+                        if (shieldState.timer <= 0) shieldState.active = false;
+                    }
+                };
+
+                const endGame = () => { gameState.value = 'over'; cancelAnimationFrame(animationId); };
+
+                const gameLoop = () => {
+                    if (gameState.value !== 'playing') return;
+                    ctx.clearRect(0, 0, gameCanvas.value.width, gameCanvas.value.height);
+                    drawStars(); frameCount++;
+                    updatePlayer(); updateBoss(); spawnEnemy(); spawnRandomDrop();
+
+                    drops.forEach((drop, index) => {
+                        drop.life--;
+                        const distToPlayer = Math.hypot(drop.x - player.x, drop.y - player.y);
+                        if (distToPlayer < 180) {
+                            const pullAngle = Math.atan2(player.y - drop.y, player.x - drop.x);
+                            const force = (1 - distToPlayer / 180) * 1.2; 
+                            drop.vx += Math.cos(pullAngle) * force; drop.vy += Math.sin(pullAngle) * force;
+                            const currentSpeed = Math.hypot(drop.vx, drop.vy);
+                            if (currentSpeed > 12) { drop.vx = (drop.vx / currentSpeed) * 12; drop.vy = (drop.vy / currentSpeed) * 12; }
+                            drop.vx *= 0.92; drop.vy *= 0.92;
+                        } else { drop.vy += 0.05; drop.vx *= 0.98; drop.vy *= 0.98; }
+                        drop.x += drop.vx; drop.y += drop.vy;
+                        ctx.save();
+                        if (drop.life < 120 && frameCount % 10 < 5) ctx.globalAlpha = 0.3;
+                        ctx.beginPath(); ctx.arc(drop.x, drop.y, 8, 0, Math.PI * 2);
+                        ctx.fillStyle = drop.type === 'energy' ? '#00f2ff' : '#00ffaa';
+                        ctx.shadowBlur = 10; ctx.shadowColor = ctx.fillStyle;
+                        ctx.fill(); ctx.restore();
+                        if (distToPlayer < CORE_RADIUS + 15) {
+                            if (drop.type === 'energy') energy.value = Math.min(110, energy.value + (5 + Math.random() * 10));
+                            else if (drop.type === 'health') health.value = Math.min(100, health.value + 10);
+                            createParticles(drop.x, drop.y, drop.type === 'energy' ? '#00f2ff' : '#00ffaa', 12);
+                            drops.splice(index, 1);
+                        }
+                        if (drop.life <= 0 || drop.y > gameCanvas.value.height + 100) drops.splice(index, 1);
+                    });
+
+                    enemies.forEach((enemy, index) => {
+                        const distToPlayer = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+                        if (enemy.type === 'disruptor' && distToPlayer < 150) {
+                            const repulsionAngle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+                            player.x += Math.cos(repulsionAngle) * 0.8; player.y += Math.sin(repulsionAngle) * 0.8;
+                        } else if (enemy.type === 'stalker' && !enemy.isStalking && distToPlayer < 250) {
+                            enemy.isStalking = true; enemy.speed = ENEMY_SPEED * 4; enemy.moveAngle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+                        } 
+                        enemy.x += Math.cos(enemy.moveAngle) * enemy.speed; enemy.y += Math.sin(enemy.moveAngle) * enemy.speed;
+                        ctx.save();
+                        if (enemy.type === 'disruptor') { ctx.fillStyle = '#bf00ff'; ctx.shadowBlur = 15; ctx.shadowColor = '#bf00ff'; ctx.beginPath(); ctx.arc(enemy.x, enemy.y, 10, 0, Math.PI * 2); ctx.fill(); }
+                        else if (enemy.type === 'stalker') { ctx.fillStyle = enemy.isStalking ? '#ff0000' : '#0044ff'; ctx.beginPath(); ctx.moveTo(enemy.x, enemy.y - 8); ctx.lineTo(enemy.x - 8, enemy.y + 8); ctx.lineTo(enemy.x + 8, enemy.y + 8); ctx.fill(); }
+                        else if (enemy.type === 'parasite') { ctx.fillStyle = '#ffff00'; ctx.save(); ctx.translate(enemy.x, enemy.y); ctx.rotate(frameCount * 0.1); ctx.fillRect(-6, -6, 12, 12); ctx.restore(); }
+                        else { ctx.fillStyle = enemy.type === 'shooter' ? '#ffaa00' : '#fff'; ctx.beginPath(); ctx.arc(enemy.x, enemy.y, enemy.type === 'shooter' ? 8 : 5, 0, Math.PI * 2); ctx.fill(); }
+                        ctx.restore();
+                        if (enemy.type === 'shooter') { enemy.cooldown--; if (enemy.missilesLeft > 0 && enemy.cooldown <= 0) { missiles.push({ x: enemy.x, y: enemy.y, life: 480, speed: 3, type: 'normal' }); enemy.missilesLeft--; enemy.cooldown = 120; } }
+                        if (distToPlayer < CORE_RADIUS + (shieldState.active ? 25 : 15)) {
+                            let blocked = shieldState.active || (Math.abs(((Math.atan2(enemy.y - player.y, enemy.x - player.x) - angle + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < SHIELD_WIDTH);
+                            if (blocked) { score.value += 15; if (Math.random() < 0.1) spawnDrop(enemy.x, enemy.y, 'health'); else if (Math.random() < 0.25) spawnDrop(enemy.x, enemy.y, 'energy'); }
+                            else { if (enemy.type === 'parasite') { energy.value = Math.max(0, energy.value - 20); health.value -= 2; } else if (enemy.type === 'disruptor') health.value -= 5; else health.value -= 10; }
+                            if (health.value <= 0) endGame(); enemies.splice(index, 1);
+                        }
+                        if (enemy.x < -100 || enemy.x > window.innerWidth + 100 || enemy.y < -100 || enemy.y > window.innerHeight + 100) enemies.splice(index, 1);
+                    });
+
+                    missiles.forEach((m, idx) => {
+                        m.life--; const mAngle = m.type === 'railgun' ? Math.atan2(m.vy, m.vx) : Math.atan2(player.y - m.y, player.x - m.x);
+                        if (m.type === 'railgun') { m.x += m.vx; m.y += m.vy; ctx.fillStyle = '#00f2ff'; ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(Math.atan2(m.vy, m.vx)); ctx.fillRect(-15, -3, 30, 6); ctx.restore(); }
+                        else if (m.type === 'super_missile') {
+                            m.timer++;
+                            if (m.timer < 300) { const curA = Math.atan2(player.y - m.y, player.x - m.x); m.x += Math.cos(curA) * 3; m.y += Math.sin(curA) * 3; m.targetX = player.x; m.targetY = player.y; }
+                            else if (m.timer === 300) { const finalA = Math.atan2(m.targetY - m.y, m.targetX - m.x); m.vx = Math.cos(finalA) * 12; m.vy = Math.sin(finalA) * 12; }
+                            else { m.x += m.vx; m.y += m.vy; }
+                            ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.timer < 300 ? mAngle : Math.atan2(m.vy, m.vx)); ctx.fillStyle = '#ff0077'; ctx.fillRect(-12, -5, 24, 10); ctx.fillStyle = '#fff'; ctx.fillRect(4, -5, 4, 10); ctx.restore();
+                        } else { m.x += Math.cos(mAngle) * 3; m.y += Math.sin(mAngle) * 3; ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(mAngle); ctx.fillStyle = '#ff3300'; ctx.fillRect(-8, -3, 16, 6); ctx.restore(); }
+                        const mDist = Math.hypot(m.x - player.x, m.y - player.y);
+                        if (m.life <= 0) { triggerExplosion(m.x, m.y, true); missiles.splice(idx, 1); }
+                        else if (mDist < CORE_RADIUS + 15) {
+                            const isEnhancedShield = shieldState.active && (shieldState.type === 'enhanced' || shieldState.type === 'super');
+                            const isNormalShield = !shieldState.active && (Math.abs(((Math.atan2(m.y - player.y, m.x - player.x) - angle + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < SHIELD_WIDTH);
+                            if (isEnhancedShield || isNormalShield) { triggerExplosion(m.x, m.y, true); if ((m.type === 'railgun' || m.type === 'super_missile') && isNormalShield) health.value -= 10; }
+                            else { if (m.type === 'railgun') health.value -= 50; else if (m.type === 'super_missile') health.value -= 40; else triggerExplosion(m.x, m.y); }
+                            if (health.value <= 0) endGame(); missiles.splice(idx, 1);
+                        }
+                    });
+
+                    explosions.forEach((exp, idx) => {
+                        exp.radius += 4; exp.life -= 0.02; ctx.beginPath(); ctx.arc(exp.x, exp.y, exp.radius, 0, Math.PI * 2);
+                        ctx.strokeStyle = exp.color || `rgba(255, 80, 0, ${exp.life})`; ctx.lineWidth = 3; ctx.stroke();
+                        if (exp.life <= 0) explosions.splice(idx, 1);
+                    });
+
+                    drawBoss(); drawPlayerAndShield(); updateParticles();
+                    animationId = requestAnimationFrame(gameLoop);
+                };
+
+                const drawBoss = () => {
+                    if (!boss.active) return;
+                    ctx.save(); ctx.translate(boss.x, boss.y); ctx.rotate(frameCount * 0.02);
+                    ctx.strokeStyle = '#ff0077'; ctx.lineWidth = 3; ctx.strokeRect(-boss.radius, -boss.radius, boss.radius*2, boss.radius*2);
+                    ctx.fillStyle = '#1a1a2e'; ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fill();
+                    ctx.strokeStyle = '#fff'; ctx.stroke();
+                    ctx.fillStyle = boss.state === 'idle' ? '#00f2ff' : '#ff0000'; ctx.beginPath(); ctx.arc(0, 0, 10 + Math.sin(frameCount*0.1)*5, 0, Math.PI * 2); ctx.fill();
+                    ctx.restore();
+                    if (boss.state === 'charging' || boss.state === 'attacking') {
+                        if (boss.attackType === 0) {
+                            const dx = boss.attackData.tx - boss.x; const dy = boss.attackData.ty - boss.y;
+                            const dist = Math.hypot(dx, dy) || 1; const lineLength = 3000;
+                            const targetX = boss.x + (dx / dist) * lineLength; const targetY = boss.y + (dy / dist) * lineLength;
+                            ctx.setLineDash([5, 5]); ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)'; ctx.beginPath(); ctx.moveTo(boss.x, boss.y); ctx.lineTo(targetX, targetY); ctx.stroke(); ctx.setLineDash([]);
+                        }
+                        if (boss.attackType === 1) {
+                            const tx = boss.x + Math.cos(boss.attackData.angle) * 2000; const ty = boss.y + Math.sin(boss.attackData.angle) * 2000;
+                            if (boss.timer < 300) { ctx.strokeStyle = `rgba(255, 0, 0, ${0.2 + (boss.timer/300)*0.5})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(boss.x, boss.y); ctx.lineTo(tx, ty); ctx.stroke(); }
+                            else { ctx.strokeStyle = '#fff'; ctx.lineWidth = 40; ctx.shadowBlur = 30; ctx.shadowColor = '#ff0077'; ctx.beginPath(); ctx.moveTo(boss.x, boss.y); ctx.lineTo(tx, ty); ctx.stroke(); ctx.shadowBlur = 0; }
+                        }
+                    }
+                };
+
+                const drawPlayerAndShield = () => {
+                    ctx.beginPath(); ctx.arc(player.x, player.y, CORE_RADIUS, 0, Math.PI * 2);
+                    ctx.strokeStyle = '#00f2ff'; ctx.lineWidth = 2; ctx.stroke();
+                    if (shieldState.active) {
+                        const isSuper = shieldState.type === 'super';
+                        if (isSuper && shieldState.waveRadius < 1000) { ctx.beginPath(); ctx.arc(player.x, player.y, shieldState.waveRadius, 0, Math.PI * 2); ctx.strokeStyle = `rgba(255, 255, 255, ${1 - shieldState.waveRadius/1000})`; ctx.stroke(); }
+                        ctx.beginPath(); ctx.arc(player.x, player.y, CORE_RADIUS + 15, 0, Math.PI * 2);
+                        ctx.strokeStyle = isSuper ? '#fff' : '#ff0077'; ctx.lineWidth = isSuper ? 8 : 4; ctx.stroke();
+                    } else {
+                        ctx.beginPath(); ctx.arc(player.x, player.y, CORE_RADIUS + 12, angle - SHIELD_WIDTH, angle + SHIELD_WIDTH);
+                        ctx.strokeStyle = '#ff0077'; ctx.lineWidth = 5; ctx.stroke();
+                    }
+                };
+
+                const activateSpecialShield = () => {
+                    if (shieldState.active) return;
+                    if (energy.value >= 110) {
+                        shieldState.active = true; shieldState.type = 'super'; shieldState.timer = 240; shieldState.waveRadius = 0; energy.value = 0;
+                        const toRemove = Math.floor(enemies.length * 0.5);
+                        for(let i = 0; i < toRemove; i++) {
+                            if(enemies.length > 0) {
+                                const idx = Math.floor(Math.random() * enemies.length);
+                                createParticles(enemies[idx].x, enemies[idx].y, '#fff'); enemies.splice(idx, 1);
+                            }
+                        }
+                    } else if (energy.value >= 100) { shieldState.active = true; shieldState.type = 'enhanced'; shieldState.timer = 180; energy.value = 0; }
+                };
+
+                const createParticles = (x, y, color, count = 8) => {
+                    for (let i = 0; i < count; i++) { particles.push({ x, y, vx: (Math.random() - 0.5) * 6, vy: (Math.random() - 0.5) * 6, life: 1, color, size: 2 }); }
+                };
+
+                const updateParticles = () => {
+                    particles.forEach((p, i) => {
+                        p.x += p.vx; p.y += p.vy; p.life -= 0.03; ctx.globalAlpha = Math.max(0, p.life);
+                        ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.size || 2, 0, Math.PI*2); ctx.fill();
+                        if (p.life <= 0) particles.splice(i, 1);
+                    });
+                    ctx.globalAlpha = 1;
+                };
+
+                const restartGame = () => {
+                    score.value = 0; health.value = 100; energy.value = 110; frameCount = 0;
+                    enemies = []; particles = []; drops = []; missiles = []; explosions = [];
+                    boss.active = false; player.x = window.innerWidth / 2; player.y = window.innerHeight / 2;
+                    shieldState.active = false; startGame();
+                };
+
+                const goHome = () => { location.reload(); };
+
+                onUnmounted(() => {
+                    cancelAnimationFrame(animationId);
+                    window.removeEventListener('resize', resizeCanvas);
+                    window.removeEventListener('mousemove', handleMouseMove);
+                });
+
+                return {
+                    gameCanvas, score, health, energy, gameState, uiMode, boss,
+                    startGame, restartGame, goHome
+                }
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
